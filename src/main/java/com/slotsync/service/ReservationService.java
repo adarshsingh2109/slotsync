@@ -3,9 +3,11 @@ package com.slotsync.service;
 import com.slotsync.dto.CreateReservationRequest;
 import com.slotsync.dto.ReservationResponse;
 import com.slotsync.entity.Reservation;
+import com.slotsync.entity.Resource;
 import com.slotsync.entity.Slot;
 import com.slotsync.entity.User;
 import com.slotsync.repository.ReservationRepository;
+import com.slotsync.repository.ResourceRepository;
 import com.slotsync.repository.SlotRepository;
 import com.slotsync.repository.UserRepository;
 import org.hibernate.exception.ConstraintViolationException;
@@ -14,7 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
+import com.slotsync.dto.BookingResult;
 import java.time.Instant;
 import java.util.List;
 
@@ -24,30 +26,70 @@ public class ReservationService {
     private final ReservationRepository reservationRepository;
     private final SlotRepository slotRepository;
     private final UserRepository userRepository;
+    private final ResourceRepository resourceRepository;
 
     public ReservationService(
             ReservationRepository reservationRepository,
             SlotRepository slotRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            ResourceRepository resourceRepository) {
 
         this.reservationRepository = reservationRepository;
         this.slotRepository = slotRepository;
         this.userRepository = userRepository;
+        this.resourceRepository = resourceRepository;
     }
 
     @Transactional
-    public ReservationResponse createReservation(
-            Long userId, CreateReservationRequest request) {
+    public BookingResult createReservation(
+            Long userId,
+            CreateReservationRequest request,
+            String idempotencyKey) {
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResponseStatusException(
+        if (idempotencyKey != null
+                && !idempotencyKey.matches("[A-Za-z0-9._:-]{1,128}")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Invalid idempotency key");
+        }
+
+        var userLookup = idempotencyKey == null
+                ? userRepository.findById(userId)
+                : userRepository.findUserById(userId);
+
+        User user = userLookup.orElseThrow(
+                () -> new ResponseStatusException(
                         HttpStatus.UNAUTHORIZED, "User not found"));
 
-        Slot slot = slotRepository.findById(request.slotId())
+        // Check for a previously successful request
+        if (idempotencyKey != null) {
+
+            Reservation existing = reservationRepository
+                    .findByUser_IdAndIdempotencyKey(userId, idempotencyKey)
+                    .orElse(null);
+
+            if (existing != null) {
+
+                if (!existing.getSlot().getId().equals(request.slotId())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Idempotency key already used for a different slot");
+                }
+
+                return new BookingResult(toResponse(existing), true);
+            }
+        }
+
+        // Acquire locks for a new booking
+        Slot slot = slotRepository.findByIdForUpdate(request.slotId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Slot not found"));
 
-        if (!slot.getResource().isActive()) {
+        Resource resource = resourceRepository
+                .findByIdForShare(slot.getResource().getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Resource not found"));
+
+        if (!resource.isActive()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "Resource is inactive");
         }
@@ -66,12 +108,17 @@ public class ReservationService {
                     HttpStatus.CONFLICT, "Slot is already booked");
         }
 
-        Reservation reservation = new Reservation(user, slot);
+        Reservation reservation =
+                new Reservation(user, slot, idempotencyKey);
 
         try {
-            return toResponse(
-                    reservationRepository.saveAndFlush(reservation));
+            Reservation saved =
+                    reservationRepository.saveAndFlush(reservation);
+
+            return new BookingResult(toResponse(saved), false);
+
         } catch (DataIntegrityViolationException e) {
+
             if (e.getCause() instanceof ConstraintViolationException violation
                     && "uq_active_reservation_per_slot"
                     .equals(violation.getConstraintName())) {
@@ -79,10 +126,10 @@ public class ReservationService {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT, "Slot is already booked");
             }
+
             throw e;
         }
     }
-
     @Transactional(readOnly = true)
     public List<ReservationResponse> getMyReservations(Long userId) {
 

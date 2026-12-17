@@ -34,19 +34,28 @@ public class Reservation {
 
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+    @Column(name = "idempotency_key", length = 128, updatable = false)
+    private String idempotencyKey;
 
     protected Reservation() {
     }
 
     public Reservation(User user, Slot slot) {
+        this(user, slot, null);
+    }
+
+    public Reservation(User user, Slot slot, String idempotencyKey) {
         this.user = user;
         this.slot = slot;
         this.expiresAt = slot.getEndTime();
+        this.idempotencyKey = idempotencyKey;
     }
-
     @PrePersist
     private void prePersist() {
         createdAt = Instant.now();
+    }
+    public String getIdempotencyKey() {
+        return idempotencyKey;
     }
 
     public Long getId() {

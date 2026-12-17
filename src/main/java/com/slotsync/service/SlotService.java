@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
+import com.slotsync.entity.Reservation;
 import java.time.Instant;
 import java.util.List;
 
@@ -44,7 +44,7 @@ public class SlotService {
         }
 
         Resource resource = resourceRepository
-                .findById(request.resourceId())
+                .findByIdForShare(request.resourceId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Resource not found"));
 
@@ -72,10 +72,17 @@ public class SlotService {
         try {
             return toResponse(slotRepository.saveAndFlush(slot));
         } catch (DataIntegrityViolationException e) {
-            if (e.getCause() instanceof ConstraintViolationException violation
-                    && "uq_resource_slot".equals(violation.getConstraintName())) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT, "Slot already exists");
+            if (e.getCause() instanceof ConstraintViolationException violation) {
+
+                String constraint = violation.getConstraintName();
+
+                if ("uq_resource_slot".equals(constraint)
+                        || "ex_slots_resource_time".equals(constraint)) {
+
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Slot overlaps an existing slot");
+                }
             }
             throw e;
         }
@@ -109,5 +116,26 @@ public class SlotService {
                 slot.getEndTime(),
                 slot.getCreatedAt()
         );
+
+    }
+    @Transactional(readOnly = true)
+    public List<SlotResponse> getAvailableSlots(Long resourceId) {
+
+        Resource resource = resourceRepository.findById(resourceId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Resource not found"));
+
+        if (!resource.isActive()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Active resource not found");
+        }
+
+        return slotRepository.findAvailableSlots(
+                        resourceId,
+                        Instant.now(),
+                        Reservation.Status.CONFIRMED)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 }

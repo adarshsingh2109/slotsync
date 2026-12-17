@@ -3,6 +3,7 @@ package com.slotsync.controller;
 import com.slotsync.dto.CreateSlotRequest;
 import com.slotsync.dto.SlotResponse;
 import com.slotsync.service.SlotService;
+
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -32,5 +33,12 @@ public class SlotController {
             @PathVariable("resourceId") Long resourceId) {
 
         return slotService.getFutureSlots(resourceId);
+    }
+
+    @GetMapping("/resources/{resourceId}/slots/available")
+    public List<SlotResponse> getAvailableSlots(
+            @PathVariable("resourceId") Long resourceId) {
+
+        return slotService.getAvailableSlots(resourceId);
     }
 }

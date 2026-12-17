@@ -65,7 +65,7 @@ public class ResourceService {
     @Transactional
     public ResourceResponse setResourceActive(Long id, boolean active) {
 
-        Resource resource = resourceRepository.findById(id)
+        Resource resource = resourceRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Resource not found"));
 

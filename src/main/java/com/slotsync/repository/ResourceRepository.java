@@ -1,12 +1,27 @@
 package com.slotsync.repository;
 
 import com.slotsync.entity.Resource;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.List;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-public interface ResourceRepository extends JpaRepository<Resource, Long> {
+import java.util.List;
+import java.util.Optional;
+
+public interface ResourceRepository
+        extends JpaRepository<Resource, Long> {
 
     boolean existsByName(String name);
 
     List<Resource> findByActiveTrue();
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT r FROM Resource r WHERE r.id = :id")
+    Optional<Resource> findByIdForShare(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Resource r WHERE r.id = :id")
+    Optional<Resource> findByIdForUpdate(@Param("id") Long id);
 }
