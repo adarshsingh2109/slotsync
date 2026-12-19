@@ -34,3 +34,8 @@ build/
 
 # JMeter runtime logs
 /jmeter.log
+
+# Docker Compose secrets
+/.env
+/.env.*
+!/.env.example

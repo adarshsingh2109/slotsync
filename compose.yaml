@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: slotsync
+      POSTGRES_USER: slotsync
+      POSTGRES_PASSWORD: "${SLOTSYNC_DB_PASSWORD:?Set database password in .env}"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slotsync -d slotsync"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: slotsync:local
+
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/slotsync
+      DB_USERNAME: slotsync
+      DB_PASSWORD: "${SLOTSYNC_DB_PASSWORD:?Set database password in .env}"
+      JWT_SECRET: "${SLOTSYNC_JWT_SECRET:?Set JWT secret in .env}"
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+volumes:
+  postgres_data:
